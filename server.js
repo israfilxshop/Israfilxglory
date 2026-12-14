@@ -83,6 +83,12 @@ app.get("/api/config", (_req, res) => res.json({
   }
 }));
 
+app.post("/api/verify-turnstile", async (req, res) => {
+  const { turnstileToken } = req.body || {};
+  if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try the checkbox again.");
+  res.json({ success: true });
+});
+
 app.post("/api/session", async (req, res) => {
   if (!requireDb(res)) return;
   const { idToken, turnstileToken } = req.body || {};
@@ -109,9 +115,11 @@ app.get("/api/me", userAuth, async (req, res) => {
   res.json({ success: true, user: snap.data() || null });
 });
 app.get("/api/settings", async (_req, res) => {
-  if (!requireDb(res)) return;
-  const snap = await settingsRef().get();
-  const s = snap.data() || {};
+  let s = {};
+  if (db) {
+    const snap = await settingsRef().get();
+    s = snap.data() || {};
+  }
   res.json({ success: true, settings: {
     siteName: s.siteName || process.env.APP_NAME || "Israfilxglory",
     logoUrl: s.logoUrl || "", accent: s.accent || "#ef233c",
