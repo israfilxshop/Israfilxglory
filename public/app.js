@@ -7,14 +7,24 @@ const auth = getAuth(firebaseApp);
 const provider = new GoogleAuthProvider();
 let currentUser = null, idToken = "", loginWidget = null, adminWidget = null, isBn = false;
 const copy = {en:{welcome:"Welcome back",credits:"AVAILABLE CREDITS"},bn:{welcome:"আবার স্বাগতম",credits:"আপনার ক্রেডিট"}};
-function widget(target, callback){ if(!config.turnstileSiteKey || !window.turnstile)return null; return window.turnstile.render(target,{sitekey:config.turnstileSiteKey,callback, "expired-callback":()=>callback(""),"error-callback":()=>callback("")}); }
+function widget(target, callback){
+  if (!config.turnstileSiteKey) return {error:"Missing TURNSTILE_SITE_KEY. Add the Site Key in Render → Environment, then redeploy."};
+  if (!window.turnstile) return {error:"Cloudflare Turnstile did not load. Check network access and Content Security Policy."};
+  try { return window.turnstile.render(target,{sitekey:config.turnstileSiteKey,callback, "expired-callback":()=>callback(""),"error-callback":()=>callback("")}); }
+  catch(e) { return {error:"Turnstile setup error: "+e.message}; }
+}
 function waitTurnstile(){return new Promise(resolve=>{let n=0;const t=setInterval(()=>{if(window.turnstile){clearInterval(t);resolve(true)}else if(++n>60){clearInterval(t);resolve(false)}},250)})}
-await waitTurnstile();
 let loginToken="", adminToken="";
-loginWidget=widget("#loginTurnstile",v=>{loginToken=v;$("googleBtn").disabled=!v});
-if(location.pathname==="/admin"){ $("authView").hidden=true;$("adminView").hidden=false; adminWidget=widget("#adminTurnstile",v=>adminToken=v); }
+const turnstileLoaded = await waitTurnstile();
+loginWidget=turnstileLoaded ? widget("#loginTurnstile",v=>{loginToken=v;$("googleBtn").disabled=!v}) : {error:"Cloudflare verification script could not load. Check your internet connection or browser content blocker."};
+if(loginWidget?.error){$("authMessage").textContent=loginWidget.error;$("googleBtn").disabled=true;}
+if(location.pathname==="/admin"){
+  $("authView").hidden=true;$("adminView").hidden=false;
+  adminWidget=turnstileLoaded ? widget("#adminTurnstile",v=>adminToken=v) : {error:"Cloudflare verification script could not load."};
+  if(adminWidget?.error)$("adminMessage").textContent=adminWidget.error;
+}
 $("year").textContent=new Date().getFullYear();
-$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;const result=await signInWithPopup(auth,provider);idToken=await result.user.getIdToken(true);const r=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken,turnstileToken:loginToken})});const data=await r.json();if(!r.ok)throw Error(data.error);if(loginWidget!==null)turnstile.reset(loginWidget);loginToken="";}catch(e){$("authMessage").textContent=e.message;if(loginWidget!==null)turnstile.reset(loginWidget);$("googleBtn").disabled=true;}});
+$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;const result=await signInWithPopup(auth,provider);idToken=await result.user.getIdToken(true);const r=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken,turnstileToken:loginToken})});const data=await r.json();if(!r.ok)throw Error(data.error);if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";}catch(e){$("authMessage").textContent=e.message;if(loginWidget!==null)turnstile.reset(loginWidget);$("googleBtn").disabled=true;}});
 onAuthStateChanged(auth,async user=>{currentUser=user;if(!user)return;idToken=await user.getIdToken();const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(!r.ok)return;const data=await r.json();if(!data.user)return;$("authView").hidden=true;$("dashboard").hidden=false;$("profileBtn").hidden=false;$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent=data.user.credits||0;$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent=data.user.supportId;$("avatar").src=user.photoURL||"";
 });
 $("profileBtn").addEventListener("click",()=>$("dashboard").scrollIntoView({behavior:"smooth"}));
@@ -24,7 +34,7 @@ async function userPost(path,body){return fetch(path,{method:"POST",headers:{"co
 $("redeemBtn").addEventListener("click",async()=>{try{await userPost("/api/redeem",{code:$("coupon").value});$("redeemMessage").textContent="Code redeemed.";location.reload()}catch(e){$("redeemMessage").textContent=e.message}});
 $("runBtn").addEventListener("click",async()=>{if(!confirm("This action costs 1 credit. Continue?"))return;try{$("runBtn").disabled=true;const d=await userPost("/api/bot/run",{payload:{region:$("region").value,clanId:$("clanId").value}});$("runMessage").textContent="Launch request accepted. Run ID: "+d.runId;location.reload()}catch(e){$("runMessage").textContent=e.message}finally{$("runBtn").disabled=false}});
 async function adminFetch(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error);return d}
-$("adminLoginBtn").addEventListener("click",async()=>{try{await adminFetch("/api/admin/login",{password:$("adminPassword").value,turnstileToken:adminToken});$("adminLogin").hidden=true;$("adminArea").hidden=false;await loadAdmin()}catch(e){$("adminMessage").textContent=e.message;if(adminWidget!==null)turnstile.reset(adminWidget);adminToken=""}});
+$("adminLoginBtn").addEventListener("click",async()=>{try{await adminFetch("/api/admin/login",{password:$("adminPassword").value,turnstileToken:adminToken});$("adminLogin").hidden=true;$("adminArea").hidden=false;await loadAdmin()}catch(e){$("adminMessage").textContent=e.message;if(typeof adminWidget==="number")turnstile.reset(adminWidget);adminToken=""}});
 async function loadAdmin(){const [o,u,s]=await Promise.all([adminFetch("/api/admin/overview"),adminFetch("/api/admin/users"),fetch("/api/settings").then(r=>r.json())]);$("stats").innerHTML=[["Users",o.users],["Bot Runs",o.botRuns],["Transactions",o.transactions],["Credits",o.totalCredits]].map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join("");$("usersTable").innerHTML=u.users.map(x=>'<tr><td>'+esc(x.displayName)+'</td><td>'+esc(x.email)+'</td><td>'+esc(x.supportId)+'</td><td>'+x.credits+'</td><td>'+esc(x.uid)+'</td></tr>').join("");for(const k of ["siteName","logoUrl","accent","supportWhatsApp","supportTelegram","facebook","tiktok","youtube"])$(k).value=s.settings[k]||"";}
 function esc(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 $("saveSettings").addEventListener("click",async()=>{try{const body={};for(const k of ["siteName","logoUrl","accent","supportWhatsApp","supportTelegram","facebook","tiktok","youtube"])body[k]=$(k).value;await adminFetch("/api/admin/settings",body);$("adminMessage").textContent="Settings saved."}catch(e){$("adminMessage").textContent=e.message}});
