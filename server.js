@@ -1,0 +1,220 @@
+import express from "express";
+import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import admin from "firebase-admin";
+import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+app.set("trust proxy", 1);
+app.use(helmet({ contentSecurityPolicy: { directives: {
+  defaultSrc: ["'self'"], scriptSrc: ["'self'", "https://challenges.cloudflare.com", "https://www.gstatic.com"],
+  frameSrc: ["'self'", "https://challenges.cloudflare.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com"],
+  styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", "data:", "https:"]
+}}}));
+app.use(express.json({ limit: "30kb" }));
+app.use(cookieParser());
+app.use(express.static(path.join(__dirname, "public")));
+app.use("/api", rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false }));
+
+let db = null;
+if (!admin.apps.length && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+  admin.initializeApp({ credential: admin.credential.cert({
+    projectId: process.env.FIREBASE_PROJECT_ID || "israfilxshops",
+    clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+    privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n")
+  }) });
+}
+if (admin.apps.length) db = admin.firestore();
+
+const fail = (res, status, error) => res.status(status).json({ success: false, error });
+const requireDb = (res) => { if (!db) { fail(res, 503, "Firebase Admin is not configured."); return false; } return true; };
+const sign = (value) => crypto.createHmac("sha256", process.env.ADMIN_SESSION_SECRET || "missing-secret").update(value).digest("hex");
+const safeEqual = (a, b) => {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+async function verifyTurnstile(token, ip) {
+  if (!process.env.TURNSTILE_SECRET_KEY || !token) return false;
+  const body = new URLSearchParams({ secret: process.env.TURNSTILE_SECRET_KEY, response: token });
+  if (ip) body.set("remoteip", ip);
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+    const result = await response.json();
+    return result.success === true;
+  } catch { return false; }
+}
+async function userAuth(req, res, next) {
+  try {
+    if (!requireDb(res)) return;
+    const header = req.headers.authorization || "";
+    const idToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!idToken) return fail(res, 401, "Please sign in with Google.");
+    req.user = await admin.auth().verifyIdToken(idToken);
+    next();
+  } catch { return fail(res, 401, "Your session expired. Please sign in again."); }
+}
+function adminAuth(req, res, next) {
+  const raw = req.cookies.admin_session || "";
+  const [payload, signature] = raw.split(".");
+  if (!payload || !signature || !safeEqual(sign(payload), signature)) return fail(res, 401, "Admin login required.");
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (data.exp < Date.now()) return fail(res, 401, "Admin session expired.");
+    next();
+  } catch { return fail(res, 401, "Invalid admin session."); }
+}
+const settingsRef = () => db.collection("app").doc("settings");
+
+app.get("/api/health", (_req, res) => res.json({ success: true, app: process.env.APP_NAME || "IsrafilX Shop" }));
+app.get("/api/config", (_req, res) => res.json({
+  appName: process.env.APP_NAME || "IsrafilX Shop",
+  turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "",
+  firebase: {
+    apiKey: "AIzaSyANlWx3PxJ1MyBW13WHt6tkWOOink9H95k",
+    authDomain: "israfilxshops.firebaseapp.com",
+    projectId: "israfilxshops",
+    storageBucket: "israfilxshops.firebasestorage.app",
+    messagingSenderId: "721005043112",
+    appId: "1:721005043112:web:433e6c6b3536306458519d"
+  }
+}));
+
+app.post("/api/session", async (req, res) => {
+  if (!requireDb(res)) return;
+  const { idToken, turnstileToken } = req.body || {};
+  if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try the checkbox again.");
+  try {
+    const decoded = await admin.auth().verifyIdToken(idToken || "");
+    const ref = db.collection("users").doc(decoded.uid);
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const old = snap.data() || {};
+      tx.set(ref, {
+        uid: decoded.uid, email: decoded.email || "", displayName: decoded.name || "",
+        photoURL: decoded.picture || "", supportId: old.supportId || "IX-" + crypto.randomBytes(4).toString("hex").toUpperCase(),
+        credits: Number.isFinite(old.credits) ? old.credits : 0,
+        createdAt: old.createdAt || admin.firestore.FieldValue.serverTimestamp(),
+        lastLoginAt: admin.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+    });
+    res.json({ success: true });
+  } catch { fail(res, 401, "Google sign-in could not be verified."); }
+});
+app.get("/api/me", userAuth, async (req, res) => {
+  const snap = await db.collection("users").doc(req.user.uid).get();
+  res.json({ success: true, user: snap.data() || null });
+});
+app.get("/api/settings", async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await settingsRef().get();
+  const s = snap.data() || {};
+  res.json({ success: true, settings: {
+    siteName: s.siteName || process.env.APP_NAME || "IsrafilX Shop",
+    logoUrl: s.logoUrl || "", accent: s.accent || "#ef233c",
+    supportWhatsApp: s.supportWhatsApp || "", supportTelegram: s.supportTelegram || "",
+    facebook: s.facebook || "", tiktok: s.tiktok || "", youtube: s.youtube || "",
+    language: s.language || "en"
+  }});
+});
+app.post("/api/admin/login", async (req, res) => {
+  const { password, turnstileToken } = req.body || {};
+  if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed.");
+  if (!process.env.ADMIN_PASSWORD || !process.env.ADMIN_SESSION_SECRET || !safeEqual(password || "", process.env.ADMIN_PASSWORD))
+    return fail(res, 401, "Incorrect admin password.");
+  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 8 * 60 * 60 * 1000 })).toString("base64url");
+  res.cookie("admin_session", payload + "." + sign(payload), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: 8 * 60 * 60 * 1000 });
+  res.json({ success: true });
+});
+app.post("/api/admin/logout", (_req, res) => { res.clearCookie("admin_session"); res.json({ success: true }); });
+app.get("/api/admin/overview", adminAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const [users, txs, runs] = await Promise.all([
+    db.collection("users").get(), db.collection("transactions").get(), db.collection("botRuns").get()
+  ]);
+  const totalCredits = users.docs.reduce((n, d) => n + (Number(d.data().credits) || 0), 0);
+  res.json({ success: true, users: users.size, transactions: txs.size, botRuns: runs.size, totalCredits });
+});
+app.get("/api/admin/users", adminAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await db.collection("users").orderBy("lastLoginAt", "desc").limit(200).get();
+  res.json({ success: true, users: snap.docs.map(d => d.data()) });
+});
+app.post("/api/admin/settings", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const allowed = ["siteName", "logoUrl", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube"];
+  const data = {};
+  for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
+  await settingsRef().set(data, { merge: true });
+  res.json({ success: true });
+});
+app.post("/api/admin/credits", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const { uid, amount, note = "Admin credit adjustment" } = req.body || {};
+  const n = Number(amount);
+  if (!uid || !Number.isInteger(n) || n < 1 || n > 100000) return fail(res, 400, "Enter a valid user ID and positive credit amount.");
+  const ref = db.collection("users").doc(uid);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("User not found.");
+    tx.update(ref, { credits: admin.firestore.FieldValue.increment(n) });
+    tx.set(db.collection("transactions").doc(), { uid, amount: n, type: "admin_credit", note: String(note).slice(0, 200), createdAt: admin.firestore.FieldValue.serverTimestamp() });
+  }).catch(e => { throw e; });
+  res.json({ success: true });
+});
+app.post("/api/redeem", userAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const code = String(req.body?.code || "").trim().toUpperCase();
+  if (!code || code.length > 80) return fail(res, 400, "Enter a valid credit code.");
+  const codeRef = db.collection("coupons").doc(code);
+  const userRef = db.collection("users").doc(req.user.uid);
+  try {
+    await db.runTransaction(async tx => {
+      const c = await tx.get(codeRef); const u = await tx.get(userRef);
+      if (!c.exists || c.data().active !== true || (c.data().usesLeft ?? 1) < 1) throw new Error("Invalid or expired code.");
+      const amount = Number(c.data().credits);
+      if (!Number.isInteger(amount) || amount < 1) throw new Error("Invalid credit code.");
+      tx.update(userRef, { credits: admin.firestore.FieldValue.increment(amount) });
+      tx.update(codeRef, { usesLeft: admin.firestore.FieldValue.increment(-1) });
+      tx.set(db.collection("transactions").doc(), { uid: req.user.uid, amount, type: "redeem", code, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    res.json({ success: true });
+  } catch (e) { fail(res, 400, e.message || "Could not redeem code."); }
+});
+app.post("/api/bot/run", userAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  if (!(await verifyTurnstile(req.body?.turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try again.");
+  if (!process.env.BOT_API_URL || !process.env.BOT_API_KEY) return fail(res, 503, "Bot service is not configured yet.");
+  const uid = req.user.uid; const userRef = db.collection("users").doc(uid);
+  const runRef = db.collection("botRuns").doc();
+  try {
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(userRef);
+      if (!snap.exists || (Number(snap.data().credits) || 0) < 1) throw new Error("Not enough credits. One credit is required.");
+      tx.update(userRef, { credits: admin.firestore.FieldValue.increment(-1) });
+      tx.set(runRef, { uid, status: "queued", cost: 1, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.set(db.collection("transactions").doc(), { uid, amount: -1, type: "bot_run", runId: runRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    const apiRes = await fetch(process.env.BOT_API_URL, {
+      method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + process.env.BOT_API_KEY },
+      body: JSON.stringify({ ...req.body?.payload, userId: uid, requestId: runRef.id })
+    });
+    const data = await apiRes.json().catch(() => ({}));
+    if (!apiRes.ok) throw new Error(data.message || "Bot service rejected the request.");
+    await runRef.update({ status: "started", external: data, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    res.json({ success: true, runId: runRef.id, result: data });
+  } catch (e) {
+    await db.runTransaction(async tx => {
+      tx.update(userRef, { credits: admin.firestore.FieldValue.increment(1) });
+      tx.update(runRef, { status: "failed", error: String(e.message).slice(0, 300), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.set(db.collection("transactions").doc(), { uid, amount: 1, type: "bot_refund", runId: runRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    }).catch(() => {});
+    fail(res, 400, e.message || "Bot could not start. Credit was refunded.");
+  }
+});
+app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+const port = Number(process.env.PORT || 10000);
+app.listen(port, () => console.log("IsrafilX panel listening on " + port));
