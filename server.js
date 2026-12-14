@@ -69,9 +69,9 @@ function adminAuth(req, res, next) {
 }
 const settingsRef = () => db.collection("app").doc("settings");
 
-app.get("/api/health", (_req, res) => res.json({ success: true, app: process.env.APP_NAME || "IsrafilX Shop" }));
+app.get("/api/health", (_req, res) => res.json({ success: true, app: process.env.APP_NAME || "Israfilxglory" }));
 app.get("/api/config", (_req, res) => res.json({
-  appName: process.env.APP_NAME || "IsrafilX Shop",
+  appName: process.env.APP_NAME || "Israfilxglory",
   turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "",
   firebase: {
     apiKey: "AIzaSyANlWx3PxJ1MyBW13WHt6tkWOOink9H95k",
@@ -113,7 +113,7 @@ app.get("/api/settings", async (_req, res) => {
   const snap = await settingsRef().get();
   const s = snap.data() || {};
   res.json({ success: true, settings: {
-    siteName: s.siteName || process.env.APP_NAME || "IsrafilX Shop",
+    siteName: s.siteName || process.env.APP_NAME || "Israfilxglory",
     logoUrl: s.logoUrl || "", accent: s.accent || "#ef233c",
     supportWhatsApp: s.supportWhatsApp || "", supportTelegram: s.supportTelegram || "",
     facebook: s.facebook || "", tiktok: s.tiktok || "", youtube: s.youtube || "",
