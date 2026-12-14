@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.set("trust proxy", 1);
-app.use(helmet({ contentSecurityPolicy: { directives: {
+app.use(helmet({ crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }, contentSecurityPolicy: { directives: {
   defaultSrc: ["'self'"], scriptSrc: ["'self'", "https://challenges.cloudflare.com", "https://www.gstatic.com"],
-  frameSrc: ["'self'", "https://challenges.cloudflare.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com"],
+  frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://israfilxshops.firebaseapp.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
   styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", "data:", "https:"]
 }}}));
 app.use(express.json({ limit: "30kb" }));
