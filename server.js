@@ -174,7 +174,7 @@ app.get("/api/settings", async (_req, res) => {
   res.json({ success: true, settings: {
     siteName: s.siteName || process.env.APP_NAME || "Israfilxglory",
     logoDataUrl: s.logoDataUrl || "", accent: s.accent || "#ef233c",
-    supportWhatsApp: s.supportWhatsApp || "", supportTelegram: s.supportTelegram || "",
+    supportWhatsApp: s.supportWhatsApp || "", whatsappMessageTemplate: s.whatsappMessageTemplate || "", supportTelegram: s.supportTelegram || "",
     facebook: s.facebook || "", tiktok: s.tiktok || "", youtube: s.youtube || "",
     creditPriceBdt: Number(s.creditPriceBdt) || 0, bkashNumber: s.bkashNumber || "", nagadNumber: s.nagadNumber || "",
     language: s.language || "en"
@@ -205,7 +205,7 @@ app.get("/api/admin/users", adminAuth, async (_req, res) => {
 });
 app.post("/api/admin/settings", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
-  const allowed = ["siteName", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube", "bkashNumber", "nagadNumber"];
+  const allowed = ["siteName", "accent", "supportWhatsApp", "whatsappMessageTemplate", "supportTelegram", "facebook", "tiktok", "youtube", "bkashNumber", "nagadNumber"];
   const data = {};
   for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
   if (Number.isFinite(Number(req.body?.creditPriceBdt)) && Number(req.body.creditPriceBdt) >= 0 && Number(req.body.creditPriceBdt) <= 100000) data.creditPriceBdt = Number(req.body.creditPriceBdt);
