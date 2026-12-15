@@ -89,6 +89,30 @@ app.post("/api/verify-turnstile", async (req, res) => {
   res.json({ success: true });
 });
 
+async function sendTelegramNotification(text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) {
+    console.warn("Telegram notifications skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is missing.");
+    return false;
+  }
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.ok !== true) {
+      console.error("Telegram notification failed:", result.description || response.status);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("Telegram notification error:", error.message);
+    return false;
+  }
+}
 app.post("/api/session", async (req, res) => {
   if (!requireDb(res)) return;
   const { idToken } = req.body || {};
@@ -96,10 +120,13 @@ app.post("/api/session", async (req, res) => {
     const decoded = await admin.auth().verifyIdToken(idToken || "");
     const ref = db.collection("users").doc(decoded.uid);
     const counterRef = db.collection("app").doc("counters");
+    let isNewAccount = false;
+    let accountNotice = null;
     await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
       const counterSnap = await tx.get(counterRef);
       const old = snap.data() || {};
+      isNewAccount = !snap.exists;
       let supportId = old.supportId;
       let currentCounter = Number(counterSnap.data()?.supportId) || 0;
       if (!counterSnap.exists) {
@@ -121,7 +148,16 @@ app.post("/api/session", async (req, res) => {
         createdAt: old.createdAt || admin.firestore.FieldValue.serverTimestamp(),
         lastLoginAt: admin.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
+      accountNotice = { displayName: decoded.name || "নাম দেওয়া নেই", supportId };
     });
+    if (isNewAccount && accountNotice) {
+      const name = String(accountNotice.displayName).replace(/[<>]/g, "").slice(0, 100);
+      await sendTelegramNotification(
+        "🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে\n\n👤 নাম: " + name +
+        "\n🆔 Support ID: " + accountNotice.supportId +
+        "\n🌐 ওয়েবসাইট: Israfilxglory\n🔐 লগইন: Google"
+      );
+    }
     res.json({ success: true });
   } catch { fail(res, 401, "Google sign-in could not be verified."); }
 });
@@ -240,6 +276,17 @@ app.post("/api/bot/run", userAuth, async (req, res) => {
     const data = await apiRes.json().catch(() => ({}));
     if (!apiRes.ok || data.success === false) throw new Error(data.error || data.message || "FFGlory rejected the launch request.");
     await runRef.update({ status: "started", external: data, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    const userSnap = await userRef.get();
+    const userData = userSnap.data() || {};
+    const safeName = String(userData.displayName || req.user.name || "নাম দেওয়া নেই").replace(/[<>]/g, "").slice(0, 100);
+    await sendTelegramNotification(
+      "🚀 নতুন Bot Launch হয়েছে\n\n👤 ইউজারের নাম: " + safeName +
+      "\n🆔 Support ID: " + (userData.supportId || "N/A") +
+      "\n🌍 Region: " + (region === "bd" ? "Bangladesh (BD)" : "Middle East (ME)") +
+      "\n🏷️ Clan ID: " + clanId +
+      "\n📋 Run ID: " + runRef.id +
+      "\n📌 Status: সফলভাবে API-তে পাঠানো হয়েছে"
+    );
     res.json({ success: true, runId: runRef.id, result: data });
   } catch (e) {
     if (charged) {
