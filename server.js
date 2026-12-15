@@ -101,8 +101,16 @@ app.post("/api/session", async (req, res) => {
       const counterSnap = await tx.get(counterRef);
       const old = snap.data() || {};
       let supportId = old.supportId;
+      let currentCounter = Number(counterSnap.data()?.supportId) || 0;
+      if (!counterSnap.exists) {
+        const existingUsers = await tx.get(db.collection("users"));
+        for (const userDoc of existingUsers.docs) {
+          const existingId = Number(userDoc.data().supportId);
+          if (Number.isSafeInteger(existingId) && existingId > currentCounter) currentCounter = existingId;
+        }
+      }
       if (!/^\d+$/.test(String(supportId || ""))) {
-        const nextId = (Number(counterSnap.data()?.supportId) || 0) + 1;
+        const nextId = currentCounter + 1;
         supportId = String(nextId);
         tx.set(counterRef, { supportId: nextId }, { merge: true });
       }
