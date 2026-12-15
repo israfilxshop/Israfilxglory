@@ -1,7 +1,17 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $ = id => document.getElementById(id);
-const config = await fetch("/api/config").then(r=>r.json());
+async function readApiJson(response, label="API") {
+  const body = await response.text();
+  try { return JSON.parse(body); }
+  catch {
+    const type = response.headers.get("content-type") || "unknown content type";
+    throw new Error(label + " returned a webpage instead of JSON (HTTP " + response.status + ", " + type + "). Please check the Render deployment and /api routes.");
+  }
+}
+const configResponse = await fetch("/api/config", {headers:{"accept":"application/json"}});
+const config = await readApiJson(configResponse, "Firebase configuration API");
+if (!configResponse.ok || !config.firebase) throw new Error(config.error || "Firebase configuration could not be loaded from the server.");
 const firebaseApp = initializeApp(config.firebase);
 const auth = getAuth(firebaseApp);
 const provider = new GoogleAuthProvider();
@@ -25,7 +35,7 @@ if(location.pathname==="/admin"){
   if(adminWidget?.error)$("adminMessage").textContent=adminWidget.error;
 }
 $("year").textContent=new Date().getFullYear();
-$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;const check=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({turnstileToken:loginToken})});const verified=await check.json();if(!check.ok)throw Error(verified.error||"Please complete the verification.");await signInWithPopup(auth,provider);$("authMessage").textContent="";if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";}catch(e){$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":e.message;if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";$("googleBtn").disabled=true;}});
+$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;const check=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({turnstileToken:loginToken})});const verified=await readApiJson(check,"Turnstile verification API");if(!check.ok)throw Error(verified.error||"Please complete the verification.");await signInWithPopup(auth,provider);$("authMessage").textContent="";if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";}catch(e){$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":e.message;if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";$("googleBtn").disabled=true;}});
 onAuthStateChanged(auth,async user=>{currentUser=user;if(!user){$("authView").hidden=false;$("dashboard").hidden=true;$("bottomNav").hidden=true;return;}idToken=await user.getIdToken();if(sessionUid!==user.uid){const session=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken})});if(!session.ok){const err=await session.json().catch(()=>({}));$("authMessage").textContent=err.error||"Could not create your account profile.";return;}sessionUid=user.uid;}$("authView").hidden=true;$("dashboard").hidden=false;$("bottomNav").hidden=false;$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent="0";$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent="...";$("avatar").src=user.photoURL||"";try{const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(r.ok){const data=await r.json();if(data.user){$("credits").textContent=data.user.credits||0;$("supportId").textContent=data.user.supportId||$("supportId").textContent;}}}catch{} });
 document.querySelectorAll("#bottomNav [data-target]").forEach(btn=>btn.addEventListener("click",()=>$(btn.dataset.target)?.scrollIntoView({behavior:"smooth",block:"start"})));
 $("langBtn").addEventListener("click",()=>{isBn=!isBn;$("langBtn").textContent=isBn?"English":"বাংলা";if(currentUser)$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(currentUser.displayName||"User");});
