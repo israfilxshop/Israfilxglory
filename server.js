@@ -181,8 +181,7 @@ app.get("/api/settings", async (_req, res) => {
   }});
 });
 app.post("/api/admin/login", async (req, res) => {
-  const { password, turnstileToken } = req.body || {};
-  if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed.");
+  const { password } = req.body || {};
   if (!process.env.ADMIN_PASSWORD || !process.env.ADMIN_SESSION_SECRET || !safeEqual(password || "", process.env.ADMIN_PASSWORD))
     return fail(res, 401, "Incorrect admin password.");
   const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 8 * 60 * 60 * 1000 })).toString("base64url");
@@ -314,7 +313,6 @@ app.post("/api/redeem", userAuth, async (req, res) => {
 });
 app.post("/api/bot/run", userAuth, async (req, res) => {
   if (!requireDb(res)) return;
-  if (!(await verifyTurnstile(req.body?.turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try again.");
   if (!process.env.BOT_API_URL || !process.env.BOT_API_KEY || !process.env.BOT_MASTER_KEY) return fail(res, 503, "Bot service is not configured yet. Add BOT_API_URL, BOT_API_KEY and BOT_MASTER_KEY in Render.");
   const uid = req.user.uid; const userRef = db.collection("users").doc(uid);
   const runRef = db.collection("botRuns").doc();
