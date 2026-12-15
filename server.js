@@ -191,6 +191,35 @@ app.post("/api/admin/login", async (req, res) => {
   res.json({ success: true });
 });
 app.post("/api/admin/logout", (_req, res) => { res.clearCookie("admin_session"); res.json({ success: true }); });
+app.get("/api/announcements", userAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await db.collection("announcements").where("active", "==", true).limit(50).get();
+  const items = snap.docs.map(d => { const v=d.data(); return { id:d.id, title:v.title, body:v.body, type:v.type || "info", createdAt:v.createdAt?.toDate?.().toISOString() || null }; }).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
+  res.json({ success:true, announcements:items });
+});
+app.get("/api/admin/announcements", adminAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await db.collection("announcements").limit(100).get();
+  const items = snap.docs.map(d => { const v=d.data(); return { id:d.id, title:v.title, body:v.body, type:v.type || "info", active:v.active !== false, createdAt:v.createdAt?.toDate?.().toISOString() || null }; }).sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
+  res.json({ success:true, announcements:items });
+});
+app.post("/api/admin/announcements", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const title=String(req.body?.title || "").trim(), body=String(req.body?.body || "").trim();
+  const type=["info","warning","success"].includes(req.body?.type) ? req.body.type : "info";
+  if (!title || title.length>100) return fail(res,400,"Title is required (maximum 100 characters).");
+  if (!body || body.length>2000) return fail(res,400,"Message is required (maximum 2000 characters).");
+  const ref=db.collection("announcements").doc();
+  await ref.set({title,body,type,active:true,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+  res.json({success:true,id:ref.id});
+});
+app.delete("/api/admin/announcements/:id", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const id=String(req.params.id || "");
+  if (!/^[A-Za-z0-9_-]{10,100}$/.test(id)) return fail(res,400,"Invalid notification ID.");
+  await db.collection("announcements").doc(id).delete();
+  res.json({success:true});
+});
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
   if (!requireDb(res)) return;
   const [users, txs, runs] = await Promise.all([
