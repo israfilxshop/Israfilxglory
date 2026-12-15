@@ -344,7 +344,7 @@ app.post("/api/bot/run", userAuth, async (req, res) => {
     const region = regionMap[String(payload.region || "")];
     const clanId = String(payload.clanId || payload.clan_id || "").trim();
     if (!region) throw new Error("Please select a supported region.");
-    if (!/^\\d{3,30}$/.test(clanId)) throw new Error("Enter a valid Clan ID (numbers only).");
+    if (!/^\d{3,30}$/.test(clanId)) throw new Error("Enter a valid Clan ID (numbers only).");
     await db.runTransaction(async tx => {
       const snap = await tx.get(userRef);
       if (!snap.exists || (Number(snap.data().credits) || 0) < 1) throw new Error("Not enough credits. One credit is required.");
