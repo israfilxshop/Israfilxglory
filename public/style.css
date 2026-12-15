@@ -44,3 +44,5 @@
 @media(max-width:480px){.paymentMethods{gap:7px}.paymentAccount{gap:8px;padding:10px}.paymentAccount strong{font-size:13px}.paymentTotal strong{font-size:20px}}
 
 .authTabs{display:flex;gap:8px;margin:18px auto;max-width:360px}.authTab{flex:1;background:#22222c;border:1px solid #444451}.authTab.active{border-color:var(--accent);background:#40121c}.authDivider{display:flex;align-items:center;gap:12px;max-width:360px;margin:18px auto;color:var(--muted);font-size:12px}.authDivider:before,.authDivider:after{content:'';height:1px;background:var(--line);flex:1}.authDialog #loginForm,.authDialog #signupForm{max-width:360px;margin:0 auto;text-align:left}.authDialog #loginForm .primary,.authDialog #signupForm .primary{max-width:none}.googleButton{max-width:360px}
+
+.whatsappPurchase{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:14px 0;padding:13px 16px;border-radius:10px;background:#075e54;color:#fff;text-decoration:none;font-weight:800}.whatsappPurchase img{width:25px;height:25px;filter:brightness(0) invert(1)}.passwordField .eyeBtn{flex:0 0 48px}
