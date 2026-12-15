@@ -21,3 +21,24 @@
 .authDialog h1 span{font-weight:900;text-transform:uppercase}
 #brandName{font-weight:900;letter-spacing:1px;text-transform:uppercase}
 @media(max-width:520px){.entryCard{padding:34px 18px}.entryCard h1{font-size:32px}.entryCard>p{font-size:14px}}
+
+.paymentMethods{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.payMethod{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:68px;border:1px solid var(--line);border-radius:12px;background:#141419;color:var(--text)}
+.payMethod.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.payMethod small{font-size:11px;color:var(--muted)}
+.bkashMark{color:#e2136e;font-size:19px;font-weight:900}
+.nagadMark{color:#f26b21;font-size:19px;font-weight:900}
+.priceLine{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+.paymentTotal{display:flex;justify-content:space-between;align-items:center;padding:15px;margin:12px 0;background:#211d18;border:1px solid #51452a;border-radius:10px}
+.paymentTotal strong{font-size:23px;color:#f5d98b}
+.paymentAccount{display:flex;align-items:center;gap:12px;padding:13px;margin:12px 0;background:#17171c;border:1px solid var(--line);border-radius:12px}
+.paymentAccount>span{font-weight:900;font-size:14px;color:#e2136e}
+.paymentAccount>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.paymentAccount small{font-size:11px;color:var(--muted)}
+.paymentAccount strong{overflow-wrap:anywhere;font-size:15px}
+.paymentAccount button{padding:8px 12px}
+.smallAction{padding:6px 9px;margin:3px;border-radius:7px;font-size:11px;background:#2b2b32;color:white}
+.approvePayment{background:#176b46}.rejectPayment{background:#8b2834}
+#paymentOrdersTable small{display:block;color:var(--muted);font-size:10px}
+.divider{height:1px;background:var(--line);margin:22px 0}
+@media(max-width:480px){.paymentMethods{gap:7px}.paymentAccount{gap:8px;padding:10px}.paymentAccount strong{font-size:13px}.paymentTotal strong{font-size:20px}}
