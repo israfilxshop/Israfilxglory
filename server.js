@@ -15,7 +15,7 @@ app.use(helmet({ crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }
   frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://israfilxshops.firebaseapp.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
   styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", "data:", "https:"]
 }}}));
-app.use(express.json({ limit: "30kb" }));
+app.use(express.json({ limit: "750kb" }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false }));
@@ -153,9 +153,9 @@ app.get("/api/admin/users", adminAuth, async (_req, res) => {
 });
 app.post("/api/admin/settings", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
-  const allowed = ["siteName", "logoUrl", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube"];
+  const allowed = ["siteName", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube"];
   const data = {};
-  for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
+  for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);\n  if (typeof req.body?.logoDataUrl === "string" && /^data:image\\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
 });
