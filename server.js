@@ -101,7 +101,7 @@ app.post("/api/session", async (req, res) => {
       const counterSnap = await tx.get(counterRef);
       const old = snap.data() || {};
       let supportId = old.supportId;
-      if (!supportId) {
+      if (!/^\\d+$/.test(String(supportId || ""))) {
         const nextId = (Number(counterSnap.data()?.supportId) || 0) + 1;
         supportId = String(nextId);
         tx.set(counterRef, { supportId: nextId }, { merge: true });
