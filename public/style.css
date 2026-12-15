@@ -11,3 +11,13 @@
 .authDialog .primary{max-width:360px;margin:8px auto 0}
 .authDialog .message{overflow-wrap:anywhere}
 @media(max-width:520px){.authOverlay{padding:14px}.authDialog{padding:34px 19px 24px;border-radius:17px}.authDialog h1{font-size:27px;margin:13px 16px}.authDialog>p:not(.message){font-size:14px}.authDialog .eyebrow{font-size:10px;letter-spacing:1.5px}}
+
+.entryGate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#351018 0%,#09090d 55%);min-height:100vh}
+.entryCard{width:min(100%,520px);text-align:center;padding:42px 32px}
+.entryCard h1{font-size:clamp(30px,7vw,46px);font-weight:900;letter-spacing:1.5px;line-height:1.12;margin:18px 0}
+.entryCard>p{color:var(--muted);font-size:15px;line-height:1.65;max-width:390px;margin:12px auto}
+.entryCard .turnstile{display:flex;justify-content:center;margin:26px auto 14px;min-height:66px}
+.entryCard .verifyHint{font-size:13px;color:#d5c4c8}
+.authDialog h1 span{font-weight:900;text-transform:uppercase}
+#brandName{font-weight:900;letter-spacing:1px;text-transform:uppercase}
+@media(max-width:520px){.entryCard{padding:34px 18px}.entryCard h1{font-size:32px}.entryCard>p{font-size:14px}}
