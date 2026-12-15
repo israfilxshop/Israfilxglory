@@ -23,7 +23,7 @@ app.use("/api", rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, 
 let db = null;
 if (!admin.apps.length && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
   admin.initializeApp({ credential: admin.credential.cert({
-    projectId: process.env.FIREBASE_PROJECT_ID || "israfilxshops",
+    projectId: process.env.FIREBASE_PROJECT_ID || "israfilxshop1",
     clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
     privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n")
   }) });
@@ -101,7 +101,7 @@ app.post("/api/session", async (req, res) => {
       const counterSnap = await tx.get(counterRef);
       const old = snap.data() || {};
       let supportId = old.supportId;
-      if (!/^\\d+$/.test(String(supportId || ""))) {
+      if (!/^\d+$/.test(String(supportId || ""))) {
         const nextId = (Number(counterSnap.data()?.supportId) || 0) + 1;
         supportId = String(nextId);
         tx.set(counterRef, { supportId: nextId }, { merge: true });
