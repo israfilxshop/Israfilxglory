@@ -83,6 +83,8 @@ app.get("/api/config", (_req, res) => res.json({
   }
 }));
 
+app.get("/api/health", (_req, res) => res.json({ success: true, service: "Israfilxglory", verificationEndpoint: true }));
+
 app.post("/api/verify-turnstile", async (req, res) => {
   const { turnstileToken } = req.body || {};
   if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try the checkbox again.");
