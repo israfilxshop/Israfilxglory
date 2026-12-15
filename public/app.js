@@ -24,21 +24,36 @@ function widget(target, callback){
   catch(e) { return {error:"Turnstile setup error: "+e.message}; }
 }
 function waitTurnstile(){return new Promise(resolve=>{let n=0;const t=setInterval(()=>{if(window.turnstile){clearInterval(t);resolve(true)}else if(++n>60){clearInterval(t);resolve(false)}},250)})}
-let loginToken="", adminToken="", runToken="", runWidget=null;
+let adminToken="", runToken="", runWidget=null;
 const turnstileLoaded = await waitTurnstile();
-runWidget=turnstileLoaded ? widget("#runTurnstile",v=>runToken=v) : {error:"Cloudflare verification script could not load."};
-function openAuthGate(){ $("authView").hidden=false; $("authMessage").textContent=""; document.body.classList.add("auth-open"); if(!loginWidget){loginWidget=turnstileLoaded ? widget("#loginTurnstile",v=>{loginToken=v;$("googleBtn").disabled=!v}) : {error:"Cloudflare verification could not load. Please refresh and try again."}; if(loginWidget?.error){$("authMessage").textContent=loginWidget.error;$("googleBtn").disabled=true;}} }
+let entryWidget=null, entryPassed=false;
+function openAuthGate(){ $("authView").hidden=false; $("authMessage").textContent=""; document.body.classList.add("auth-open"); }
 function closeAuthGate(){ $("authView").hidden=true; document.body.classList.remove("auth-open"); }
+function enterWebsite(){
+  if(entryPassed)return;
+  entryPassed=true;
+  $("entryGate").hidden=true;
+  $("siteContent").hidden=false;
+  runWidget=turnstileLoaded ? widget("#runTurnstile",v=>runToken=v) : {error:"Cloudflare verification could not load."};
+  if(runWidget?.error)$("runMessage").textContent=runWidget.error;
+}
 $("authClose").addEventListener("click",closeAuthGate);
 if(location.pathname==="/admin"){
-  $("authView").hidden=true;$("dashboard").hidden=true;$("bottomNav").hidden=true;$("adminView").hidden=false;
+  $("entryGate").hidden=true;$("siteContent").hidden=false;
+  $("dashboard").hidden=true;$("bottomNav").hidden=true;$("adminView").hidden=false;
   adminWidget=turnstileLoaded ? widget("#adminTurnstile",v=>adminToken=v) : {error:"Cloudflare verification script could not load."};
   if(adminWidget?.error)$("adminMessage").textContent=adminWidget.error;
+}else if(turnstileLoaded){
+  entryWidget=widget("#entryTurnstile",()=>enterWebsite());
+  if(entryWidget?.error)$("entryMessage").textContent=entryWidget.error;
+}else{
+  $("entryMessage").textContent="Security verification could not load. Please refresh and try again.";
 }
 $("year").textContent=new Date().getFullYear();
 getRedirectResult(auth).catch(e=>{openAuthGate();$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":("Google sign-in failed: "+(e.code||e.message));$("googleBtn").disabled=false;});
-$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;const check=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({turnstileToken:loginToken})});const verified=await readApiJson(check,"Turnstile verification API");if(!check.ok)throw Error(verified.error||"Please complete the verification.");await signInWithRedirect(auth,provider);}catch(e){$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":e.message;if(typeof loginWidget==="number")turnstile.reset(loginWidget);loginToken="";$("googleBtn").disabled=false;}});
-onAuthStateChanged(auth,async user=>{currentUser=user;if(!user){if(location.pathname!=="/admin"){$("authView").hidden=true;$("dashboard").hidden=false;$("bottomNav").hidden=false;}return;}idToken=await user.getIdToken();if(sessionUid!==user.uid){const session=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken})});if(!session.ok){const err=await session.json().catch(()=>({}));openAuthGate();$("authMessage").textContent=err.error||"Could not create your account profile. Please try again.";return;}sessionUid=user.uid;}closeAuthGate();$("dashboard").hidden=false;$("bottomNav").hidden=false;$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent="0";$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent="...";$("avatar").src=user.photoURL||"";try{const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(r.ok){const data=await r.json();if(data.user){$("credits").textContent=data.user.credits||0;$("supportId").textContent=data.user.supportId||$("supportId").textContent;}}}catch{} });
+$("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;await signInWithRedirect(auth,provider);}catch(e){$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":e.message;$("googleBtn").disabled=false;}});
+$("profileSignInBtn").addEventListener("click",openAuthGate);
+onAuthStateChanged(auth,async user=>{currentUser=user;if(!user){if(location.pathname!=="/admin"){$("authView").hidden=true;$("dashboard").hidden=false;$("bottomNav").hidden=false;$("userName").textContent="Guest";$("userEmail").textContent="Not signed in";$("supportId").textContent="—";$("accountStatus").textContent="Account status: Guest";$("profileSignInBtn").hidden=false;$("logoutBtn").hidden=true;$("credits").textContent="0";}return;}idToken=await user.getIdToken();if(sessionUid!==user.uid){const session=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken})});if(!session.ok){const err=await session.json().catch(()=>({}));openAuthGate();$("authMessage").textContent=err.error||"Could not create your account profile. Please try again.";return;}sessionUid=user.uid;}closeAuthGate();$("dashboard").hidden=false;$("bottomNav").hidden=false;$("profileSignInBtn").hidden=true;$("logoutBtn").hidden=false;$("accountStatus").textContent="Account status: Signed in";$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent="0";$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent="...";$("avatar").src=user.photoURL||"";try{const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(r.ok){const data=await r.json();if(data.user){$("credits").textContent=data.user.credits||0;$("supportId").textContent=data.user.supportId||$("supportId").textContent;}}}catch{} });
 document.querySelectorAll("#bottomNav [data-target]").forEach(btn=>btn.addEventListener("click",()=>{if(!currentUser && ["launchPanel","redeemPanel"].includes(btn.dataset.target)){openAuthGate();return;}$(btn.dataset.target)?.scrollIntoView({behavior:"smooth",block:"start"});}));
 $("langBtn").addEventListener("click",()=>{isBn=!isBn;$("langBtn").textContent=isBn?"English":"বাংলা";if(currentUser)$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(currentUser.displayName||"User");});
 $("logoutBtn").addEventListener("click",()=>{sessionUid="";signOut(auth)});
