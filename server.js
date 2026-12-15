@@ -74,12 +74,12 @@ app.get("/api/config", (_req, res) => res.json({
   appName: process.env.APP_NAME || "Israfilxglory",
   turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "",
   firebase: {
-    apiKey: "AIzaSyANlWx3PxJ1MyBW13WHt6tkWOOink9H95k",
-    authDomain: "israfilxshops.firebaseapp.com",
-    projectId: "israfilxshops",
-    storageBucket: "israfilxshops.firebasestorage.app",
-    messagingSenderId: "721005043112",
-    appId: "1:721005043112:web:433e6c6b3536306458519d"
+    apiKey: "AIzaSyBb2foG_ZA041o8paAjEMn6qBe38f8fKYw",
+    authDomain: "israfilxshop1.firebaseapp.com",
+    projectId: "israfilxshop1",
+    storageBucket: "israfilxshop1.firebasestorage.app",
+    messagingSenderId: "872777644024",
+    appId: "1:872777644024:web:0ae65417ece9abd343480d"
   }
 }));
 
