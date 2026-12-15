@@ -214,7 +214,24 @@ app.post("/api/admin/settings", adminAuth, async (req, res) => {
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
 });
-app.get("/api/admin/coupons", adminAuth, async (_req, res) => {\n  if (!requireDb(res)) return;\n  const snap = await db.collection("coupons").orderBy("createdAt", "desc").limit(100).get();\n  const coupons = snap.docs.map(d => { const v=d.data(); return { code:d.id, credits:v.credits, usesLeft:v.usesLeft, expiresAtText:v.expiresAt?.toDate?.().toLocaleString("en-GB",{timeZone:"Asia/Dhaka"}) || "No expiry" }; });\n  res.json({ success:true, coupons });\n});\napp.post("/api/admin/coupons", adminAuth, async (req, res) => {\n  if (!requireDb(res)) return;\n  const credits=Number(req.body?.credits), expiryDays=Number(req.body?.expiryDays), maxUses=Number(req.body?.maxUses);\n  if (!Number.isInteger(credits)||credits<1||credits>100000) return fail(res,400,"Credits must be between 1 and 100000.");\n  if (!Number.isInteger(expiryDays)||expiryDays<1||expiryDays>3650) return fail(res,400,"Expiry must be between 1 and 3650 days.");\n  if (!Number.isInteger(maxUses)||maxUses<1||maxUses>10000) return fail(res,400,"Maximum uses must be between 1 and 10000.");\n  const code="ISX-"+crypto.randomBytes(6).toString("hex").toUpperCase();\n  const expiresAt=admin.firestore.Timestamp.fromDate(new Date(Date.now()+expiryDays*86400000));\n  await db.collection("coupons").doc(code).create({credits,usesLeft:maxUses,maxUses,active:true,expiresAt,createdAt:admin.firestore.FieldValue.serverTimestamp()});\n  res.json({success:true,code,credits,usesLeft:maxUses,expiresAt:expiresAt.toDate().toISOString()});\n});\napp.post("/api/admin/credits", adminAuth, async (req, res) => {
+app.get("/api/admin/coupons", adminAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await db.collection("coupons").orderBy("createdAt", "desc").limit(100).get();
+  const coupons = snap.docs.map(d => { const v=d.data(); return { code:d.id, credits:v.credits, usesLeft:v.usesLeft, expiresAtText:v.expiresAt?.toDate?.().toLocaleString("en-GB",{timeZone:"Asia/Dhaka"}) || "No expiry" }; });
+  res.json({ success:true, coupons });
+});
+app.post("/api/admin/coupons", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const credits=Number(req.body?.credits), expiryDays=Number(req.body?.expiryDays), maxUses=Number(req.body?.maxUses);
+  if (!Number.isInteger(credits)||credits<1||credits>100000) return fail(res,400,"Credits must be between 1 and 100000.");
+  if (!Number.isInteger(expiryDays)||expiryDays<1||expiryDays>3650) return fail(res,400,"Expiry must be between 1 and 3650 days.");
+  if (!Number.isInteger(maxUses)||maxUses<1||maxUses>10000) return fail(res,400,"Maximum uses must be between 1 and 10000.");
+  const code="ISX-"+crypto.randomBytes(6).toString("hex").toUpperCase();
+  const expiresAt=admin.firestore.Timestamp.fromDate(new Date(Date.now()+expiryDays*86400000));
+  await db.collection("coupons").doc(code).create({credits,usesLeft:maxUses,maxUses,active:true,expiresAt,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+  res.json({success:true,code,credits,usesLeft:maxUses,expiresAt:expiresAt.toDate().toISOString()});
+});
+app.post("/api/admin/credits", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
   const { uid, amount, note = "Admin credit adjustment" } = req.body || {};
   const n = Number(amount);
