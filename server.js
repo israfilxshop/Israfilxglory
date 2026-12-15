@@ -211,13 +211,27 @@ app.post("/api/admin/announcements", adminAuth, async (req, res) => {
   if (!body || body.length>2000) return fail(res,400,"Message is required (maximum 2000 characters).");
   const ref=db.collection("announcements").doc();
   await ref.set({title,body,type,active:true,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+  await sendTelegramNotification(
+    "📢 নতুন Admin Notice প্রকাশিত হয়েছে\n\n📝 শিরোনাম: " + title +
+    "\n📌 ধরন: " + (type === "warning" ? "গুরুত্বপূর্ণ" : type === "success" ? "সার্ভিস আপডেট" : "সাধারণ") +
+    "\n\n" + body +
+    "\n\n🌐 ওয়েবসাইট: Israfilxglory"
+  );
   res.json({success:true,id:ref.id});
 });
 app.delete("/api/admin/announcements/:id", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
   const id=String(req.params.id || "");
   if (!/^[A-Za-z0-9_-]{10,100}$/.test(id)) return fail(res,400,"Invalid notification ID.");
+  const deleted = await db.collection("announcements").doc(id).get();
   await db.collection("announcements").doc(id).delete();
+  if (deleted.exists) {
+    const notice = deleted.data() || {};
+    await sendTelegramNotification(
+      "🗑️ Admin Notice মুছে ফেলা হয়েছে\n\n📝 শিরোনাম: " + String(notice.title || "N/A").slice(0,100) +
+      "\n🌐 ওয়েবসাইট: Israfilxglory"
+    );
+  }
   res.json({success:true});
 });
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
