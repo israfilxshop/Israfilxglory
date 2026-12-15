@@ -217,7 +217,7 @@ app.post("/api/bot/run", userAuth, async (req, res) => {
   let charged = false;
   try {
     const payload = req.body?.payload || {};
-    const regionMap = { "Bangladesh": "bd", "Middle East": "me", "India": "in", "Other": "bd", "bd": "bd", "me": "me", "in": "in" };
+    const regionMap = { "bd": "bd", "me": "me" };
     const region = regionMap[String(payload.region || "")];
     const clanId = String(payload.clanId || payload.clan_id || "").trim();
     if (!region) throw new Error("Please select a supported region.");
