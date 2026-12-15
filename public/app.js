@@ -15,7 +15,7 @@ if (!configResponse.ok || !config.firebase) throw new Error(config.error || "Fir
 const firebaseApp = initializeApp(config.firebase);
 const auth = getAuth(firebaseApp);
 const provider = new GoogleAuthProvider();
-let currentUser = null, idToken = "", loginWidget = null, adminWidget = null, isBn = false, sessionUid = "";
+let currentUser = null, idToken = "", loginWidget = null, isBn = false, sessionUid = "";
 const copy = {en:{welcome:"Welcome back",credits:"AVAILABLE CREDITS"},bn:{welcome:"আবার স্বাগতম",credits:"আপনার ক্রেডিট"}};
 function widget(target, callback){
   if (!config.turnstileSiteKey) return {error:"Missing TURNSTILE_SITE_KEY. Add the Site Key in Render → Environment, then redeploy."};
@@ -24,7 +24,6 @@ function widget(target, callback){
   catch(e) { return {error:"Turnstile setup error: "+e.message}; }
 }
 function waitTurnstile(){return new Promise(resolve=>{let n=0;const t=setInterval(()=>{if(window.turnstile){clearInterval(t);resolve(true)}else if(++n>60){clearInterval(t);resolve(false)}},250)})}
-let adminToken="";
 const turnstileLoaded = await waitTurnstile();
 let entryWidget=null, entryPassed=false;
 function openAuthGate(){ $("authView").hidden=false; $("authMessage").textContent=""; document.body.classList.add("auth-open"); }
