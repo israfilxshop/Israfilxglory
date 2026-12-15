@@ -164,7 +164,6 @@ app.post("/api/admin/settings", adminAuth, async (req, res) => {
   const data = {};
   for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
   if (typeof req.body?.logoDataUrl === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
-base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
 });
