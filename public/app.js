@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $ = id => document.getElementById(id);
 async function readApiJson(response, label="API") {
   const body = await response.text();
@@ -15,7 +15,7 @@ if (!configResponse.ok || !config.firebase) throw new Error(config.error || "Fir
 const firebaseApp = initializeApp(config.firebase);
 const auth = getAuth(firebaseApp);
 const provider = new GoogleAuthProvider();
-let currentUser = null, idToken = "", loginWidget = null, isBn = false, sessionUid = "";
+let currentUser = null, idToken = "", loginWidget = null, isBn = false, sessionUid = "", authResolved = false;
 const copy = {en:{welcome:"Welcome back",credits:"AVAILABLE CREDITS"},bn:{welcome:"আবার স্বাগতম",credits:"আপনার ক্রেডিট"}};
 function widget(target, callback){
   if (!config.turnstileSiteKey) return {error:"Missing TURNSTILE_SITE_KEY. Add the Site Key in Render → Environment, then redeploy."};
@@ -47,13 +47,17 @@ async function enterWebsite(token){
     $("siteContent").hidden=false;
     if(location.pathname==="/admin"){
       $("dashboard").hidden=true;$("bottomNav").hidden=true;$("adminView").hidden=false;
+    } else if(authResolved && !currentUser) {
+      $("dashboard").hidden=true;$("bottomNav").hidden=true;openAuthGate();
+    } else if(currentUser) {
+      $("dashboard").hidden=false;$("bottomNav").hidden=false;
     }
   }catch(error){
     $("entryMessage").textContent=error.message;
     if(typeof entryWidget==="number"&&window.turnstile)window.turnstile.reset(entryWidget);
   }
 }
-$("authClose").addEventListener("click",closeAuthGate);
+
 if(turnstileLoaded){
   entryWidget=widget("#entryTurnstile",token=>{if(token)enterWebsite(token);});
   if(entryWidget?.error)$("entryMessage").textContent=entryWidget.error;
@@ -62,10 +66,14 @@ if(turnstileLoaded){
 }
 
 $("year").textContent=new Date().getFullYear();
-getRedirectResult(auth).then(()=>{$("googleBtn").disabled=false;}).catch(e=>{openAuthGate();$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":("Google sign-in failed: "+(e.code||e.message));$("googleBtn").disabled=false;});
+getRedirectResult(auth).then(()=>{$("googleBtn").disabled=false;}).catch(e=>{$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":("Google sign-in failed: "+(e.code||e.message));$("googleBtn").disabled=false;});
+$("showLogin").addEventListener("click",()=>{ $("loginForm").hidden=false;$("signupForm").hidden=true;$("showLogin").classList.add("active");$("showSignup").classList.remove("active");$("authMessage").textContent="";});
+$("showSignup").addEventListener("click",()=>{ $("loginForm").hidden=true;$("signupForm").hidden=false;$("showSignup").classList.add("active");$("showLogin").classList.remove("active");$("authMessage").textContent="";});
+$("emailLoginBtn").addEventListener("click",async()=>{const email=$("loginEmail").value.trim(),password=$("loginPassword").value;if(!email||!password){$("authMessage").textContent="Email এবং Password লিখুন।";return;}try{$("emailLoginBtn").disabled=true;$("authMessage").textContent="Logging in...";await signInWithEmailAndPassword(auth,email,password);}catch(e){$("authMessage").textContent=e.code==="auth/invalid-credential"?"Email অথবা Password সঠিক নয়।":(e.message||e.code);}finally{$("emailLoginBtn").disabled=false;}});
+$("emailSignupBtn").addEventListener("click",async()=>{const name=$("signupName").value.trim(),email=$("signupEmail").value.trim(),password=$("signupPassword").value;if(!name||!email||password.length<6){$("authMessage").textContent="Username/Name, সঠিক Email এবং কমপক্ষে ৬ অক্ষরের Password দিন।";return;}try{$("emailSignupBtn").disabled=true;$("authMessage").textContent="Creating account...";const credential=await createUserWithEmailAndPassword(auth,email,password);await updateProfile(credential.user,{displayName:name});await credential.user.reload();}catch(e){$("authMessage").textContent=e.code==="auth/email-already-in-use"?"এই Email দিয়ে আগে থেকেই অ্যাকাউন্ট আছে। Login করুন।":(e.code==="auth/weak-password"?"Password কমপক্ষে ৬ অক্ষরের হতে হবে।":(e.message||e.code));}finally{$("emailSignupBtn").disabled=false;}});
 $("googleBtn").addEventListener("click",async()=>{try{$("googleBtn").disabled=true;await signInWithRedirect(auth,provider);}catch(e){$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":e.message;$("googleBtn").disabled=false;}});
 $("profileSignInBtn").addEventListener("click",openAuthGate);
-onAuthStateChanged(auth,async user=>{currentUser=user;if(!user){if(location.pathname!=="/admin"){$("authView").hidden=true;$("dashboard").hidden=false;$("bottomNav").hidden=false;$("userName").textContent="Guest";$("userEmail").textContent="Not signed in";$("supportId").textContent="—";$("accountStatus").textContent="Account status: Guest";$("profileSignInBtn").hidden=false;$("logoutBtn").hidden=true;$("credits").textContent="0";}return;}idToken=await user.getIdToken();if(sessionUid!==user.uid){const session=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken})});if(!session.ok){const err=await session.json().catch(()=>({}));openAuthGate();$("authMessage").textContent=err.error||"Could not create your account profile. Please try again.";return;}sessionUid=user.uid;}closeAuthGate();$("dashboard").hidden=false;$("bottomNav").hidden=false;$("profileSignInBtn").hidden=true;$("logoutBtn").hidden=false;$("accountStatus").textContent="Account status: Signed in";$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent="0";$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent="...";$("avatar").src=user.photoURL||"";try{const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(r.ok){const data=await r.json();if(data.user){$("credits").textContent=data.user.credits||0;$("supportId").textContent=data.user.supportId||$("supportId").textContent;}}}catch{} if(paymentSettings.supportWhatsApp){const wa=$("whatsappSupportBtn");wa.hidden=false;wa.href=makeWhatsAppUrl(paymentSettings.supportWhatsApp,buildWhatsAppMessage({}));} });
+onAuthStateChanged(auth,async user=>{currentUser=user;authResolved=true;if(!user){if(location.pathname!=="/admin"){ $("dashboard").hidden=true;$("bottomNav").hidden=true;$("profileSignInBtn").hidden=false;$("logoutBtn").hidden=true;$("credits").textContent="0";if(entryPassed)openAuthGate();}return;}idToken=await user.getIdToken();if(sessionUid!==user.uid){const session=await fetch("/api/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken})});if(!session.ok){const err=await session.json().catch(()=>({}));if(entryPassed)openAuthGate();$("authMessage").textContent=err.error||"Could not create your account profile. Please try again.";return;}sessionUid=user.uid;}if(entryPassed && location.pathname!=="/admin"){closeAuthGate();$("dashboard").hidden=false;$("bottomNav").hidden=false;} $("profileSignInBtn").hidden=true;$("logoutBtn").hidden=false;$("accountStatus").textContent="Account status: Signed in";$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(user.displayName||"User");$("credits").textContent="0";$("userName").textContent=user.displayName||"User";$("userEmail").textContent=user.email||"";$("supportId").textContent="...";$("avatar").src=user.photoURL||"";try{const r=await fetch("/api/me",{headers:{authorization:"Bearer "+idToken}});if(r.ok){const data=await r.json();if(data.user){$("credits").textContent=data.user.credits||0;$("supportId").textContent=data.user.supportId||$("supportId").textContent;}}}catch{} if(paymentSettings.supportWhatsApp){const wa=$("whatsappSupportBtn");wa.hidden=false;wa.href=makeWhatsAppUrl(paymentSettings.supportWhatsApp,buildWhatsAppMessage({}));} });
 document.querySelectorAll("#bottomNav [data-target]").forEach(btn=>btn.addEventListener("click",()=>{if(!currentUser && ["launchPanel","redeemPanel"].includes(btn.dataset.target)){openAuthGate();return;}$(btn.dataset.target)?.scrollIntoView({behavior:"smooth",block:"start"});}));
 $("langBtn").addEventListener("click",()=>{isBn=!isBn;$("langBtn").textContent=isBn?"English":"বাংলা";if(currentUser)$("welcomeText").textContent=(isBn?copy.bn.welcome:copy.en.welcome)+", "+(currentUser.displayName||"User");});
 $("logoutBtn").addEventListener("click",()=>{sessionUid="";signOut(auth)});
