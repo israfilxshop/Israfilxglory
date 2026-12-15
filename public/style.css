@@ -42,3 +42,5 @@
 #paymentOrdersTable small{display:block;color:var(--muted);font-size:10px}
 .divider{height:1px;background:var(--line);margin:22px 0}
 @media(max-width:480px){.paymentMethods{gap:7px}.paymentAccount{gap:8px;padding:10px}.paymentAccount strong{font-size:13px}.paymentTotal strong{font-size:20px}}
+
+.authTabs{display:flex;gap:8px;margin:18px auto;max-width:360px}.authTab{flex:1;background:#22222c;border:1px solid #444451}.authTab.active{border-color:var(--accent);background:#40121c}.authDivider{display:flex;align-items:center;gap:12px;max-width:360px;margin:18px auto;color:var(--muted);font-size:12px}.authDivider:before,.authDivider:after{content:'';height:1px;background:var(--line);flex:1}.authDialog #loginForm,.authDialog #signupForm{max-width:360px;margin:0 auto;text-align:left}.authDialog #loginForm .primary,.authDialog #signupForm .primary{max-width:none}.googleButton{max-width:360px}
