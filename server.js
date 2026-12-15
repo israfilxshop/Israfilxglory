@@ -2,6 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
+import { createProxyMiddleware } from "http-proxy-middleware";
 import admin from "firebase-admin";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -12,9 +13,19 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }, contentSecurityPolicy: { directives: {
   defaultSrc: ["'self'"], scriptSrc: ["'self'", "https://challenges.cloudflare.com", "https://www.gstatic.com"],
-  frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://israfilxshop1.firebaseapp.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
+  frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
   styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", "data:", "https:"]
 }}}));
+// Proxy Firebase Auth helper endpoints through this site's own domain.
+const firebaseAuthTarget = "https://israfilxshop1.firebaseapp.com";
+app.use("/__/auth", createProxyMiddleware({
+  target: firebaseAuthTarget, changeOrigin: true, secure: true,
+  pathRewrite: path => "/__/auth" + path, cookieDomainRewrite: ""
+}));
+app.use("/__/firebase", createProxyMiddleware({
+  target: firebaseAuthTarget, changeOrigin: true, secure: true,
+  pathRewrite: path => "/__/firebase" + path, cookieDomainRewrite: ""
+}));
 app.use(express.json({ limit: "750kb" }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
@@ -75,7 +86,7 @@ app.get("/api/config", (_req, res) => res.json({
   turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "",
   firebase: {
     apiKey: "AIzaSyBb2foG_ZA041o8paAjEMn6qBe38f8fKYw",
-    authDomain: "israfilxshop1.firebaseapp.com",
+    authDomain: "israfilxstore.cyou",
     projectId: "israfilxshop1",
     storageBucket: "israfilxshop1.firebasestorage.app",
     messagingSenderId: "872777644024",
