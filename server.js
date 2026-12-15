@@ -252,6 +252,7 @@ app.post("/api/bot/run", userAuth, async (req, res) => {
     fail(res, 400, e.message || "Bot could not start.");
   }
 });
+app.use("/api", (req, res) => fail(res, 404, "API endpoint not found: " + req.method + " " + req.path));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 const port = Number(process.env.PORT || 10000);
 app.listen(port, () => console.log("IsrafilX panel listening on " + port));
