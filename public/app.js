@@ -32,7 +32,14 @@ async function enterWebsite(token){
   if(entryPassed)return;
   $("entryMessage").textContent="Checking verification...";
   try{
-    const response=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({turnstileToken:token})});
+    const response=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({turnstileToken:token})});
+    const contentType=response.headers.get("content-type")||"";
+    if(!contentType.includes("application/json")){
+      await response.text();
+      throw new Error(response.status===404
+        ?"Website server update is not active yet. Please wait for the latest deployment to finish."
+        :"Verification server returned an unexpected page (HTTP "+response.status+"). Please contact the site administrator.");
+    }
     const result=await response.json();
     if(!response.ok||!result.success)throw new Error(result.error||"Verification failed. Please try again.");
     entryPassed=true;
