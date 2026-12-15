@@ -214,7 +214,7 @@ app.post("/api/admin/settings", adminAuth, async (req, res) => {
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
 });
-app.post("/api/admin/credits", adminAuth, async (req, res) => {
+app.get("/api/admin/coupons", adminAuth, async (_req, res) => {\n  if (!requireDb(res)) return;\n  const snap = await db.collection("coupons").orderBy("createdAt", "desc").limit(100).get();\n  const coupons = snap.docs.map(d => { const v=d.data(); return { code:d.id, credits:v.credits, usesLeft:v.usesLeft, expiresAtText:v.expiresAt?.toDate?.().toLocaleString("en-GB",{timeZone:"Asia/Dhaka"}) || "No expiry" }; });\n  res.json({ success:true, coupons });\n});\napp.post("/api/admin/coupons", adminAuth, async (req, res) => {\n  if (!requireDb(res)) return;\n  const credits=Number(req.body?.credits), expiryDays=Number(req.body?.expiryDays), maxUses=Number(req.body?.maxUses);\n  if (!Number.isInteger(credits)||credits<1||credits>100000) return fail(res,400,"Credits must be between 1 and 100000.");\n  if (!Number.isInteger(expiryDays)||expiryDays<1||expiryDays>3650) return fail(res,400,"Expiry must be between 1 and 3650 days.");\n  if (!Number.isInteger(maxUses)||maxUses<1||maxUses>10000) return fail(res,400,"Maximum uses must be between 1 and 10000.");\n  const code="ISX-"+crypto.randomBytes(6).toString("hex").toUpperCase();\n  const expiresAt=admin.firestore.Timestamp.fromDate(new Date(Date.now()+expiryDays*86400000));\n  await db.collection("coupons").doc(code).create({credits,usesLeft:maxUses,maxUses,active:true,expiresAt,createdAt:admin.firestore.FieldValue.serverTimestamp()});\n  res.json({success:true,code,credits,usesLeft:maxUses,expiresAt:expiresAt.toDate().toISOString()});\n});\napp.post("/api/admin/credits", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
   const { uid, amount, note = "Admin credit adjustment" } = req.body || {};
   const n = Number(amount);
@@ -303,7 +303,7 @@ app.post("/api/redeem", userAuth, async (req, res) => {
   try {
     await db.runTransaction(async tx => {
       const c = await tx.get(codeRef); const u = await tx.get(userRef);
-      if (!c.exists || c.data().active !== true || (c.data().usesLeft ?? 1) < 1) throw new Error("Invalid or expired code.");
+      if (!c.exists || c.data().active !== true || (c.data().usesLeft ?? 1) < 1) throw new Error("Invalid or expired code.");\n      const expiresAt=c.data().expiresAt;\n      if (expiresAt && typeof expiresAt.toMillis==="function" && expiresAt.toMillis() <= Date.now()) throw new Error("This credit code has expired.");
       const amount = Number(c.data().credits);
       if (!Number.isInteger(amount) || amount < 1) throw new Error("Invalid credit code.");
       tx.update(userRef, { credits: admin.firestore.FieldValue.increment(amount) });
