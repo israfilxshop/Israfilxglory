@@ -12,7 +12,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }, contentSecurityPolicy: { directives: {
   defaultSrc: ["'self'"], scriptSrc: ["'self'", "https://challenges.cloudflare.com", "https://www.gstatic.com"],
-  frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://israfilxshops.firebaseapp.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
+  frameSrc: ["'self'", "https://challenges.cloudflare.com", "https://israfilxshop1.firebaseapp.com", "https://accounts.google.com"], connectSrc: ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://firestore.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com"],
   styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", "data:", "https:"]
 }}}));
 app.use(express.json({ limit: "750kb" }));
@@ -211,32 +211,45 @@ app.post("/api/redeem", userAuth, async (req, res) => {
 app.post("/api/bot/run", userAuth, async (req, res) => {
   if (!requireDb(res)) return;
   if (!(await verifyTurnstile(req.body?.turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try again.");
-  if (!process.env.BOT_API_URL || !process.env.BOT_API_KEY) return fail(res, 503, "Bot service is not configured yet.");
+  if (!process.env.BOT_API_URL || !process.env.BOT_API_KEY || !process.env.BOT_MASTER_KEY) return fail(res, 503, "Bot service is not configured yet. Add BOT_API_URL, BOT_API_KEY and BOT_MASTER_KEY in Render.");
   const uid = req.user.uid; const userRef = db.collection("users").doc(uid);
   const runRef = db.collection("botRuns").doc();
+  let charged = false;
   try {
+    const payload = req.body?.payload || {};
+    const regionMap = { "Bangladesh": "bd", "Middle East": "me", "India": "in", "Other": "bd", "bd": "bd", "me": "me", "in": "in" };
+    const region = regionMap[String(payload.region || "")];
+    const clanId = String(payload.clanId || payload.clan_id || "").trim();
+    if (!region) throw new Error("Please select a supported region.");
+    if (!/^\\d{3,30}$/.test(clanId)) throw new Error("Enter a valid Clan ID (numbers only).");
     await db.runTransaction(async tx => {
       const snap = await tx.get(userRef);
       if (!snap.exists || (Number(snap.data().credits) || 0) < 1) throw new Error("Not enough credits. One credit is required.");
       tx.update(userRef, { credits: admin.firestore.FieldValue.increment(-1) });
-      tx.set(runRef, { uid, status: "queued", cost: 1, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.set(runRef, { uid, status: "queued", cost: 1, region, clanId, createdAt: admin.firestore.FieldValue.serverTimestamp() });
       tx.set(db.collection("transactions").doc(), { uid, amount: -1, type: "bot_run", runId: runRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     });
-    const apiRes = await fetch(process.env.BOT_API_URL, {
-      method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + process.env.BOT_API_KEY },
-      body: JSON.stringify({ ...req.body?.payload, userId: uid, requestId: runRef.id })
+    charged = true;
+    const endpoint = new URL(process.env.BOT_API_URL);
+    endpoint.searchParams.set("api_key", process.env.BOT_API_KEY);
+    const apiRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": process.env.BOT_MASTER_KEY },
+      body: JSON.stringify({ region, clan_id: clanId })
     });
     const data = await apiRes.json().catch(() => ({}));
-    if (!apiRes.ok) throw new Error(data.message || "Bot service rejected the request.");
+    if (!apiRes.ok || data.success === false) throw new Error(data.error || data.message || "FFGlory rejected the launch request.");
     await runRef.update({ status: "started", external: data, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
     res.json({ success: true, runId: runRef.id, result: data });
   } catch (e) {
-    await db.runTransaction(async tx => {
-      tx.update(userRef, { credits: admin.firestore.FieldValue.increment(1) });
-      tx.update(runRef, { status: "failed", error: String(e.message).slice(0, 300), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-      tx.set(db.collection("transactions").doc(), { uid, amount: 1, type: "bot_refund", runId: runRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
-    }).catch(() => {});
-    fail(res, 400, e.message || "Bot could not start. Credit was refunded.");
+    if (charged) {
+      await db.runTransaction(async tx => {
+        tx.update(userRef, { credits: admin.firestore.FieldValue.increment(1) });
+        tx.update(runRef, { status: "failed", error: String(e.message).slice(0, 300), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        tx.set(db.collection("transactions").doc(), { uid, amount: 1, type: "bot_refund", runId: runRef.id, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      }).catch(() => {});
+    }
+    fail(res, 400, e.message || "Bot could not start.");
   }
 });
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
