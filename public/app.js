@@ -19,17 +19,43 @@ let currentUser = null, idToken = "", loginWidget = null, isBn = false, sessionU
 const copy = {en:{welcome:"Welcome back",credits:"AVAILABLE CREDITS"},bn:{welcome:"আবার স্বাগতম",credits:"আপনার ক্রেডিট"}};
 function widget(target, callback){
   if (!config.turnstileSiteKey) return {error:"Missing TURNSTILE_SITE_KEY. Add the Site Key in Render → Environment, then redeploy."};
-  if (!window.turnstile) return {error:"Cloudflare Turnstile did not load. Check network access and Content Security Policy."};
-  try { return window.turnstile.render(target,{sitekey:config.turnstileSiteKey,callback, "expired-callback":()=>callback(""),"error-callback":()=>callback("")}); }
-  catch(e) { return {error:"Turnstile setup error: "+e.message}; }
+  if (!window.turnstile) return {error:"Cloudflare verification is still loading. Tap Try verification again in a moment."};
+  try {
+    return window.turnstile.render(target,{
+      sitekey:config.turnstileSiteKey,
+      callback,
+      "expired-callback":()=>{ $("entryMessage").textContent="Verification expired. Please complete the check again."; },
+      "error-callback":()=>{ $("entryMessage").textContent="Verification could not be completed. Tap Try verification again; you do not need to leave this page."; }
+    });
+  } catch(e) { return {error:"Turnstile setup error: "+e.message}; }
 }
-function waitTurnstile(){return new Promise(resolve=>{let n=0;const t=setInterval(()=>{if(window.turnstile){clearInterval(t);resolve(true)}else if(++n>60){clearInterval(t);resolve(false)}},250)})}
-const turnstileLoaded = await waitTurnstile();
-let entryWidget=null, entryPassed=false;
+function waitTurnstile(timeoutMs=15000){
+  return new Promise(resolve=>{
+    if(window.turnstile)return resolve(true);
+    let done=false;
+    const finish=value=>{if(done)return;done=true;clearInterval(timer);resolve(value);};
+    const timer=setInterval(()=>{if(window.turnstile)finish(true);else if(Date.now()-started>=timeoutMs)finish(false);},200);
+    const started=Date.now();
+  });
+}
+let entryWidget=null, entryPassed=false, entryVerifying=false;
 function openAuthGate(){ $("authView").hidden=false; $("authMessage").textContent=""; document.body.classList.add("auth-open"); }
 function closeAuthGate(){ $("authView").hidden=true; document.body.classList.remove("auth-open"); }
+function renderEntryWidget(){
+  if(!window.turnstile){$("entryMessage").textContent="Cloudflare verification is loading. Tap Try verification again shortly.";return false;}
+  if(typeof entryWidget==="number"){try{window.turnstile.remove(entryWidget);}catch{}}
+  $("entryTurnstile").innerHTML="";
+  entryWidget=widget("#entryTurnstile",token=>{
+    if(token)enterWebsite(token);
+  });
+  if(entryWidget?.error){$("entryMessage").textContent=entryWidget.error;entryWidget=null;return false;}
+  $("entryMessage").textContent="Complete the checkbox above. If it fails, tap Try verification again.";
+  return true;
+}
 async function enterWebsite(token){
-  if(entryPassed)return;
+  if(entryPassed||entryVerifying)return;
+  entryVerifying=true;
+  $("retryEntryVerification").disabled=true;
   $("entryMessage").textContent="Checking verification...";
   try{
     const response=await fetch("/api/verify-turnstile",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({turnstileToken:token})});
@@ -37,11 +63,11 @@ async function enterWebsite(token){
     if(!contentType.includes("application/json")){
       await response.text();
       throw new Error(response.status===404
-        ?"Website server update is not active yet. Please wait for the latest deployment to finish."
-        :"Verification server returned an unexpected page (HTTP "+response.status+"). Please contact the site administrator.");
+        ?"Verification service is updating. Please tap Try verification again shortly."
+        :"Verification service returned an unexpected response (HTTP "+response.status+"). Please try again here.");
     }
     const result=await response.json();
-    if(!response.ok||!result.success)throw new Error(result.error||"Verification failed. Please try again.");
+    if(!response.ok||!result.success)throw new Error(result.error||"Verification failed. Please complete the check again.");
     entryPassed=true;
     $("entryGate").hidden=true;
     $("siteContent").hidden=false;
@@ -53,18 +79,37 @@ async function enterWebsite(token){
       $("dashboard").hidden=false;$("bottomNav").hidden=false;
     }
   }catch(error){
-    $("entryMessage").textContent=error.message;
-    if(typeof entryWidget==="number"&&window.turnstile)window.turnstile.reset(entryWidget);
+    $("entryMessage").textContent=error.message+" You can retry without closing the website.";
+    if(typeof entryWidget==="number"&&window.turnstile){try{window.turnstile.reset(entryWidget);}catch{}}
+  }finally{
+    entryVerifying=false;
+    $("retryEntryVerification").disabled=false;
   }
 }
-
-if(turnstileLoaded){
-  entryWidget=widget("#entryTurnstile",token=>{if(token)enterWebsite(token);});
-  if(entryWidget?.error)$("entryMessage").textContent=entryWidget.error;
-}else{
-  $("entryMessage").textContent="Security verification could not load. Please refresh and try again.";
+async function retryEntryVerification(){
+  if(entryPassed||entryVerifying)return;
+  $("retryEntryVerification").disabled=true;
+  $("entryMessage").textContent="Reloading the security check. Please wait...";
+  try{
+    if(!window.turnstile){
+      const existing=document.querySelector('script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]');
+      if(existing)existing.remove();
+      const script=document.createElement("script");
+      script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async=true;script.defer=true;
+      document.head.appendChild(script);
+      const loaded=await waitTurnstile(20000);
+      if(!loaded)throw new Error("Cloudflare could not load. Check your internet connection, then tap Try verification again.");
+    }
+    if(!renderEntryWidget())throw new Error($("entryMessage").textContent);
+  }catch(error){$("entryMessage").textContent=error.message;}
+  finally{$("retryEntryVerification").disabled=false;}
 }
-
+$("retryEntryVerification").addEventListener("click",retryEntryVerification);
+(async()=>{
+  if(await waitTurnstile(15000)){renderEntryWidget();}
+  else{$("entryMessage").textContent="Cloudflare verification did not load. Check your connection and tap Try verification again; do not close the website.";}
+})();
 $("year").textContent=new Date().getFullYear();
 getRedirectResult(auth).then(()=>{$("googleBtn").disabled=false;}).catch(e=>{$("authMessage").textContent=e.code==="auth/unauthorized-domain"?"This website domain is not authorized in Firebase Authentication.":("Google sign-in failed: "+(e.code||e.message));$("googleBtn").disabled=false;});
 $("showLogin").addEventListener("click",()=>{ $("loginForm").hidden=false;$("signupForm").hidden=true;$("showLogin").classList.add("active");$("showSignup").classList.remove("active");$("authMessage").textContent="";});
