@@ -176,6 +176,7 @@ app.get("/api/settings", async (_req, res) => {
     logoDataUrl: s.logoDataUrl || "", accent: s.accent || "#ef233c",
     supportWhatsApp: s.supportWhatsApp || "", supportTelegram: s.supportTelegram || "",
     facebook: s.facebook || "", tiktok: s.tiktok || "", youtube: s.youtube || "",
+    creditPriceBdt: Number(s.creditPriceBdt) || 0, bkashNumber: s.bkashNumber || "", nagadNumber: s.nagadNumber || "",
     language: s.language || "en"
   }});
 });
@@ -204,9 +205,10 @@ app.get("/api/admin/users", adminAuth, async (_req, res) => {
 });
 app.post("/api/admin/settings", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
-  const allowed = ["siteName", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube"];
+  const allowed = ["siteName", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube", "bkashNumber", "nagadNumber"];
   const data = {};
   for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
+  if (Number.isFinite(Number(req.body?.creditPriceBdt)) && Number(req.body.creditPriceBdt) >= 0 && Number(req.body.creditPriceBdt) <= 100000) data.creditPriceBdt = Number(req.body.creditPriceBdt);
   if (typeof req.body?.logoDataUrl === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
@@ -224,6 +226,72 @@ app.post("/api/admin/credits", adminAuth, async (req, res) => {
     tx.set(db.collection("transactions").doc(), { uid, amount: n, type: "admin_credit", note: String(note).slice(0, 200), createdAt: admin.firestore.FieldValue.serverTimestamp() });
   }).catch(e => { throw e; });
   res.json({ success: true });
+});
+app.post("/api/payment-orders", userAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const method = String(req.body?.method || "").toLowerCase();
+  const txid = String(req.body?.transactionId || "").trim().toUpperCase();
+  const credits = Number(req.body?.credits);
+  if (!["bkash", "nagad"].includes(method)) return fail(res, 400, "Choose bKash or Nagad.");
+  if (!/^[A-Z0-9-]{6,40}$/.test(txid)) return fail(res, 400, "Enter a valid transaction ID.");
+  if (!Number.isInteger(credits) || credits < 1 || credits > 50000) return fail(res, 400, "Enter credits between 1 and 50000.");
+  const settingsSnap = await settingsRef().get();
+  const settings = settingsSnap.data() || {};
+  const price = Number(settings.creditPriceBdt) || 0;
+  const accountNumber = String(method === "bkash" ? settings.bkashNumber || "" : settings.nagadNumber || "").trim();
+  if (!(price > 0) || !accountNumber) return fail(res, 503, "Credit purchase is not configured yet. Please contact the admin.");
+  const amountBdt = Math.round(price * credits * 100) / 100;
+  const orderRef = db.collection("paymentOrders").doc();
+  const txKey = crypto.createHash("sha256").update(method + ":" + txid).digest("hex");
+  const txRef = db.collection("paymentTransactionIds").doc(txKey);
+  try {
+    await db.runTransaction(async tx => {
+      const existing = await tx.get(txRef);
+      if (existing.exists) throw new Error("This transaction ID has already been submitted.");
+      const userSnap = await tx.get(db.collection("users").doc(req.user.uid));
+      const user = userSnap.data() || {};
+      tx.create(orderRef, { uid: req.user.uid, displayName: user.displayName || req.user.name || "User", supportId: user.supportId || "", method, transactionId: txid, credits, amountBdt, accountNumber, status: "pending", createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.create(txRef, { orderId: orderRef.id, uid: req.user.uid, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    res.json({ success: true, orderId: orderRef.id, amountBdt, status: "pending" });
+  } catch (e) { fail(res, 400, e.message || "Could not submit payment."); }
+});
+app.get("/api/admin/payment-orders", adminAuth, async (_req, res) => {
+  if (!requireDb(res)) return;
+  const snap = await db.collection("paymentOrders").orderBy("createdAt", "desc").limit(100).get();
+  res.json({ success: true, orders: snap.docs.map(d => ({ id: d.id, ...d.data() })) });
+});
+app.post("/api/admin/payment-orders/:id/approve", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const orderRef = db.collection("paymentOrders").doc(req.params.id);
+  try {
+    await db.runTransaction(async tx => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists) throw new Error("Payment order not found.");
+      const order = orderSnap.data();
+      if (order.status !== "pending") throw new Error("This order has already been processed.");
+      const userRef = db.collection("users").doc(order.uid);
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists) throw new Error("User account not found.");
+      tx.update(userRef, { credits: admin.firestore.FieldValue.increment(order.credits) });
+      tx.update(orderRef, { status: "approved", reviewedAt: admin.firestore.FieldValue.serverTimestamp() });
+      tx.set(db.collection("transactions").doc(), { uid: order.uid, amount: order.credits, type: "credit_purchase", paymentMethod: order.method, transactionId: order.transactionId, amountBdt: order.amountBdt, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    res.json({ success: true });
+  } catch (e) { fail(res, 400, e.message || "Could not approve payment."); }
+});
+app.post("/api/admin/payment-orders/:id/reject", adminAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const ref = db.collection("paymentOrders").doc(req.params.id);
+  try {
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new Error("Payment order not found.");
+      if (snap.data().status !== "pending") throw new Error("This order has already been processed.");
+      tx.update(ref, { status: "rejected", reviewedAt: admin.firestore.FieldValue.serverTimestamp() });
+    });
+    res.json({ success: true });
+  } catch (e) { fail(res, 400, e.message || "Could not reject payment."); }
 });
 app.post("/api/redeem", userAuth, async (req, res) => {
   if (!requireDb(res)) return;
