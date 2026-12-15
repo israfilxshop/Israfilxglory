@@ -75,13 +75,13 @@ if(location.pathname!=="/admin"){fetch("/api/settings").then(r=>r.json()).then((
 let selectedPaymentMethod="bkash", paymentSettings={creditPriceBdt:0,bkashNumber:"",nagadNumber:"",supportWhatsApp:"",whatsappMessageTemplate:""};
 function buildWhatsAppMessage(details={}){
  const base={name:currentUser?.displayName||$("userName").textContent||"User",supportId:$("supportId").textContent||"N/A",orderId:"N/A",credits:"N/A",amount:"N/A",method:"N/A",transactionId:"N/A",...details};
- const template=paymentSettings.whatsappMessageTemplate||"Hello, I need support.\\nName: {name}\\nSupport ID: {supportId}\\nOrder ID: {orderId}\\nCredits: {credits}\\nAmount: {amount}\\nPayment: {method}\\nTransaction ID: {transactionId}";
- return template.replace(/\\\\n/g,"\\n").replace(/\\{(name|supportId|orderId|credits|amount|method|transactionId)\\}/g,(_,k)=>String(base[k]??"N/A"));
+ const template=paymentSettings.whatsappMessageTemplate||"Hello, I need support.\nName: {name}\nSupport ID: {supportId}\nOrder ID: {orderId}\nCredits: {credits}\nAmount: {amount}\nPayment: {method}\nTransaction ID: {transactionId}";
+ return template.replaceAll("{name}",String(base.name)).replaceAll("{supportId}",String(base.supportId)).replaceAll("{orderId}",String(base.orderId)).replaceAll("{credits}",String(base.credits)).replaceAll("{amount}",String(base.amount)).replaceAll("{method}",String(base.method)).replaceAll("{transactionId}",String(base.transactionId));
 }
 function makeWhatsAppUrl(raw,message){
  const value=String(raw||"").trim();if(!value)return "#";
- if(/^https:\\/\\/(wa\\.me|api\\.whatsapp\\.com)\\//i.test(value)){try{const url=new URL(value);url.searchParams.set("text",message);return url.toString();}catch{}}
- const digits=value.replace(/\\D/g,"");return digits.length>=8?"https://wa.me/"+digits+"?text="+encodeURIComponent(message):"#";
+ if(/^https:\/\/(wa\.me|api\.whatsapp\.com)\//i.test(value)){try{const url=new URL(value);url.searchParams.set("text",message);return url.toString();}catch{}}
+ const digits=value.replace(/\D/g,"");return digits.length>=8?"https://wa.me/"+digits+"?text="+encodeURIComponent(message):"#";
 }
 function moneyBDT(value){return "৳"+Number(value||0).toFixed(2);}
 function updatePaymentView(){
