@@ -91,17 +91,24 @@ app.post("/api/verify-turnstile", async (req, res) => {
 
 app.post("/api/session", async (req, res) => {
   if (!requireDb(res)) return;
-  const { idToken, turnstileToken } = req.body || {};
-  if (!(await verifyTurnstile(turnstileToken, req.ip))) return fail(res, 403, "Verification failed. Please try the checkbox again.");
+  const { idToken } = req.body || {};
   try {
     const decoded = await admin.auth().verifyIdToken(idToken || "");
     const ref = db.collection("users").doc(decoded.uid);
+    const counterRef = db.collection("app").doc("counters");
     await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
+      const counterSnap = await tx.get(counterRef);
       const old = snap.data() || {};
+      let supportId = old.supportId;
+      if (!supportId) {
+        const nextId = (Number(counterSnap.data()?.supportId) || 0) + 1;
+        supportId = String(nextId);
+        tx.set(counterRef, { supportId: nextId }, { merge: true });
+      }
       tx.set(ref, {
         uid: decoded.uid, email: decoded.email || "", displayName: decoded.name || "",
-        photoURL: decoded.picture || "", supportId: old.supportId || "IX-" + crypto.randomBytes(4).toString("hex").toUpperCase(),
+        photoURL: decoded.picture || "", supportId,
         credits: Number.isFinite(old.credits) ? old.credits : 0,
         createdAt: old.createdAt || admin.firestore.FieldValue.serverTimestamp(),
         lastLoginAt: admin.firestore.FieldValue.serverTimestamp()
@@ -122,7 +129,7 @@ app.get("/api/settings", async (_req, res) => {
   }
   res.json({ success: true, settings: {
     siteName: s.siteName || process.env.APP_NAME || "Israfilxglory",
-    logoUrl: s.logoUrl || "", accent: s.accent || "#ef233c",
+    logoDataUrl: s.logoDataUrl || "", accent: s.accent || "#ef233c",
     supportWhatsApp: s.supportWhatsApp || "", supportTelegram: s.supportTelegram || "",
     facebook: s.facebook || "", tiktok: s.tiktok || "", youtube: s.youtube || "",
     language: s.language || "en"
@@ -155,7 +162,8 @@ app.post("/api/admin/settings", adminAuth, async (req, res) => {
   if (!requireDb(res)) return;
   const allowed = ["siteName", "accent", "supportWhatsApp", "supportTelegram", "facebook", "tiktok", "youtube"];
   const data = {};
-  for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);\n  if (typeof req.body?.logoDataUrl === "string" && /^data:image\\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
+  for (const key of allowed) if (typeof req.body?.[key] === "string") data[key] = req.body[key].slice(0, 500);
+  if (typeof req.body?.logoDataUrl === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;\n  if (typeof req.body?.logoDataUrl === "string" && /^data:image\\/(jpeg|png|webp);base64,/.test(req.body.logoDataUrl) && req.body.logoDataUrl.length <= 500000) data.logoDataUrl = req.body.logoDataUrl;
   await settingsRef().set(data, { merge: true });
   res.json({ success: true });
 });
