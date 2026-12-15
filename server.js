@@ -320,7 +320,9 @@ app.post("/api/redeem", userAuth, async (req, res) => {
   try {
     await db.runTransaction(async tx => {
       const c = await tx.get(codeRef); const u = await tx.get(userRef);
-      if (!c.exists || c.data().active !== true || (c.data().usesLeft ?? 1) < 1) throw new Error("Invalid or expired code.");\n      const expiresAt=c.data().expiresAt;\n      if (expiresAt && typeof expiresAt.toMillis==="function" && expiresAt.toMillis() <= Date.now()) throw new Error("This credit code has expired.");
+      if (!c.exists || c.data().active !== true || (c.data().usesLeft ?? 1) < 1) throw new Error("Invalid or expired code.");
+      const expiresAt=c.data().expiresAt;
+      if (expiresAt && typeof expiresAt.toMillis==="function" && expiresAt.toMillis() <= Date.now()) throw new Error("This credit code has expired.");
       const amount = Number(c.data().credits);
       if (!Number.isInteger(amount) || amount < 1) throw new Error("Invalid credit code.");
       tx.update(userRef, { credits: admin.firestore.FieldValue.increment(amount) });
