@@ -52,7 +52,7 @@ async function userAuth(req, res, next) {
     if (!requireDb(res)) return;
     const header = req.headers.authorization || "";
     const idToken = header.startsWith("Bearer ") ? header.slice(7) : "";
-    if (!idToken) return fail(res, 401, "Please sign in with Google.");
+    if (!idToken) return fail(res, 401, "Please sign in to continue.");
     req.user = await admin.auth().verifyIdToken(idToken);
     next();
   } catch { return fail(res, 401, "Your session expired. Please sign in again."); }
@@ -150,14 +150,14 @@ app.post("/api/session", async (req, res) => {
         createdAt: old.createdAt || admin.firestore.FieldValue.serverTimestamp(),
         lastLoginAt: admin.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
-      accountNotice = { displayName: decoded.name || "নাম দেওয়া নেই", supportId };
+      accountNotice = { displayName: decoded.name || "নাম দেওয়া নেই", supportId, signInProvider: decoded.firebase?.sign_in_provider || "unknown" };
     });
     if (isNewAccount && accountNotice) {
       const name = String(accountNotice.displayName).replace(/[<>]/g, "").slice(0, 100);
       await sendTelegramNotification(
         "🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে\n\n👤 নাম: " + name +
         "\n🆔 Support ID: " + accountNotice.supportId +
-        "\n🌐 ওয়েবসাইট: Israfilxglory\n🔐 লগইন: Google"
+        "\n🌐 ওয়েবসাইট: Israfilxglory\n🔐 লগইন: " + (accountNotice.signInProvider === "google.com" ? "Google" : "Email/Password")
       );
     }
     res.json({ success: true });
