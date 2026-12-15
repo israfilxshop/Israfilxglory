@@ -386,6 +386,15 @@ app.post("/api/bot/run", userAuth, async (req, res) => {
     fail(res, 400, e.message || "Bot could not start.");
   }
 });
+app.get("/api/bot/runs/:runId", userAuth, async (req, res) => {
+  if (!requireDb(res)) return;
+  const runId=String(req.params.runId||"");
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(runId)) return fail(res,400,"Invalid run ID.");
+  const snap=await db.collection("botRuns").doc(runId).get();
+  if (!snap.exists || snap.data().uid !== req.user.uid) return fail(res,404,"Bot run not found.");
+  const run=snap.data();
+  res.json({success:true,run:{runId,status:run.status,region:run.region,clanId:run.clanId,result:run.external||null,error:run.error||null,createdAt:run.createdAt?.toDate?.().toISOString()||null,updatedAt:run.updatedAt?.toDate?.().toISOString()||null}});
+});
 app.use("/api", (req, res) => fail(res, 404, "API endpoint not found: " + req.method + " " + req.path));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 const port = Number(process.env.PORT || 10000);
